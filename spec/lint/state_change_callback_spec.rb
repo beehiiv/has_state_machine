@@ -5,7 +5,7 @@ require "rubocop"
 require "rubocop/rspec/cop_helper"
 require "rubocop/rspec/expect_offense"
 require "tmpdir"
-require "rubocop/cop/has_state_machine/state_change_callback"
+require "has_state_machine/lint"
 
 RSpec.describe RuboCop::Cop::HasStateMachine::StateChangeCallback do
   include CopHelper

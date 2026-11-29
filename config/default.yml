@@ -1,0 +1,11 @@
+HasStateMachine/StateChangeCallback:
+  Description: >-
+    Move side effects that react to a has_state_machine column from model
+    callbacks to transition hooks.
+  Enabled: true
+  VersionAdded: "1.4.0"
+  Include:
+    - "**/app/models/**/*.rb"
+  # Relative to the directory that holds .rubocop.yml, or the working directory under Standard.
+  ModelPaths:
+    - "app/models/**/*.rb"

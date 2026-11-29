@@ -13,8 +13,9 @@ Gem::Specification.new do |spec|
   spec.summary = "Class based state machine for ActiveRecord models."
   spec.description = "HasStateMachine uses ruby classes to make creating a finite state machine in your ActiveRecord models a breeze."
   spec.license = "MIT"
+  spec.metadata["default_lint_roller_plugin"] = "HasStateMachine::Lint::Plugin"
 
-  spec.files = Dir["lib/**/*", "MIT-LICENSE", "Rakefile", "README.md"]
+  spec.files = Dir["lib/**/*", "config/**/*", "MIT-LICENSE", "Rakefile", "README.md"]
 
   spec.required_ruby_version = ">= 2.5"
 
@@ -26,6 +27,7 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency "pry-rails"
   spec.add_development_dependency "rubocop", "~> 1.74"
   spec.add_development_dependency "rubocop-performance"
+  spec.add_development_dependency "standard", ">= 1.45"
   spec.add_development_dependency "parallel", "< 2.0"
   spec.add_development_dependency "appraisal"
   # Rails 6.1–7.2 pass quirks_mode, which JSON 3 removed.

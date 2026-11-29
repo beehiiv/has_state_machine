@@ -14,6 +14,7 @@ HasStateMachine uses ruby classes to make creating a finite state machine for yo
     - [Basic Usage](#basic-usage)
     - [Validations & Error Handling](#validations-and-error-handling)
     - [Advanced Usage](#advanced-usage)
+  - [Linting](#linting)
   - [Contributing](#contributing)
   - [License](#license)
 
@@ -324,6 +325,52 @@ post.status.transition_to(:archived, user: current_user)
 # == Post archived by John Doe ==
 # => true
 ```
+
+## Linting
+
+`has_state_machine` includes a RuboCop and Standard plugin with one cop:
+`HasStateMachine/StateChangeCallback`.
+
+The cop finds model callbacks that react to a change of a state column, such as
+`after_commit :notify, if: :saved_change_to_status?`. Put these side effects in
+`before_transition`, `after_transition`, or `after_transition_commit` on the
+destination state.
+
+For commit callbacks, it suggests `after_transition_commit` only for once-per-transition
+work on Rails 7.2+; keep a model commit callback for once-per-record work or
+older-Rails commit timing.
+
+### Setup
+
+Run the generator:
+
+```sh
+bin/rails generate has_state_machine:lint
+```
+
+Or add the plugin to `.rubocop.yml` or `.standard.yml`:
+
+```yaml
+plugins:
+  - has_state_machine
+```
+
+RuboCop 1.72 or later is necessary.
+
+### Concerns and parent classes
+
+The cop reads the files in `app/models` to find machines declared in concerns
+and parent classes. Add other folders with `model_paths`:
+
+```yaml
+plugins:
+  - has_state_machine:
+      model_paths:
+        - app/models/**/*.rb
+        - lib/models/**/*.rb
+```
+
+The cop skips a column that is not a symbol or string literal.
 
 ## Contributing
 
