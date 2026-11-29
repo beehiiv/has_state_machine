@@ -58,6 +58,102 @@ RSpec.describe HasStateMachine::Lint::ModelIndex do
       expect(attributes("class A; has_state_machine states: [], state_attribute: COLUMN; end")).to eq([])
       expect(attributes("class A; has_state_machine states: [], **OPTIONS; end")).to eq([])
     end
+
+    it "skips literal options when an unresolved splat is present" do
+      [
+        "attribute: :phase, **OPTIONS",
+        "**OPTIONS, attribute: :phase",
+        "state_attribute: :phase, **OPTIONS",
+        "**OPTIONS, state_attribute: :phase",
+        "{ attribute: :phase, **OPTIONS }"
+      ].each do |options|
+        expect(attributes("class A; has_state_machine(#{options}); end")).to eq([])
+      end
+    end
+
+    it "uses the last state_attribute while preferring it over attribute" do
+      source = "class A; has_state_machine state_attribute: :old, state_attribute: :phase, attribute: :other; end"
+
+      expect(attributes(source)).to eq(%w[phase])
+    end
+  end
+
+  describe "declaration owners" do
+    def owners(source)
+      described_class.owners_in(source, "app/models/subject.rb").to_h { |owner| [owner.name, owner.attributes] }
+    end
+
+    it "does not record declarations inside dynamic class or module paths on the enclosing owner" do
+      %w[class module].each do |kind|
+        source = <<~RUBY
+          class Outer
+            #{kind} factory::Nested
+              has_state_machine attribute: :hidden
+              include Trackable
+              class Child
+                has_state_machine attribute: :also_hidden
+              end
+            end
+            has_state_machine attribute: :phase
+          end
+        RUBY
+
+        collected = described_class.owners_in(source, "app/models/subject.rb")
+        expect(collected.map(&:name)).to eq(%w[Outer])
+        expect(collected.first.attributes).to eq(%w[phase])
+        expect(collected.first.ancestors).to eq([])
+      end
+    end
+
+    it "resolves a qualified declaration through a top-level namespace" do
+      source = <<~RUBY
+        module Shared
+          class Base; end
+        end
+        module Admin
+          class Shared::Base
+            has_state_machine attribute: :phase
+          end
+        end
+      RUBY
+
+      expect(owners(source)).to eq("Shared" => [], "Shared::Base" => %w[phase], "Admin" => [])
+    end
+
+    it "prefers the nearest lexical namespace for qualified declarations" do
+      source = <<~RUBY
+        module Shared; end
+        module Admin
+          module Shared; end
+          module Reports
+            class Shared::Base
+              has_state_machine attribute: :phase
+            end
+          end
+        end
+      RUBY
+
+      expect(owners(source)).to include("Admin::Shared::Base" => %w[phase])
+      expect(owners(source)).not_to have_key("Admin::Reports::Shared::Base")
+    end
+
+    it "preserves simple nesting and absolute declaration paths" do
+      source = <<~RUBY
+        module Shared; end
+        module Admin
+          class Nested
+            has_state_machine attribute: :phase
+          end
+          class ::Shared::Base
+            has_state_machine
+          end
+        end
+      RUBY
+
+      expect(owners(source)).to eq(
+        "Shared" => [], "Admin" => [], "Admin::Nested" => %w[phase], "Shared::Base" => %w[status]
+      )
+    end
   end
 
   describe "machines from other files" do

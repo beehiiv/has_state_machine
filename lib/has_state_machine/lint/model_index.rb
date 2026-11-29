@@ -146,10 +146,10 @@ module HasStateMachine
 
         def within(node, superclass)
           path = constant_name(node.constant_path)
-          return yield unless path
+          return unless path
 
           outer_scopes = @stack.map(&:name)
-          name = path.start_with?("::") ? path.delete_prefix("::") : [outer_scopes.last, path].compact.join("::")
+          name = owner_name(path, outer_scopes)
           owner = Owner.new(name, @file, [], [])
           parent = constant_name(superclass)
           # A superclass resolves in the enclosing scope; the class body is not open yet.
@@ -162,6 +162,17 @@ module HasStateMachine
           ensure
             @stack.pop
           end
+        end
+
+        def owner_name(path, scopes)
+          return path.delete_prefix("::") if path.start_with?("::")
+          return [scopes.last, path].compact.join("::") unless path.include?("::")
+
+          prefix = path.split("::", 2).first
+          scope = scopes.reverse_each.find do |candidate|
+            @owners.any? { |owner| owner.name == "#{candidate}::#{prefix}" }
+          end
+          [scope, path].compact.join("::")
         end
 
         def record(owner, call)
@@ -184,13 +195,14 @@ module HasStateMachine
           elements = arguments
             .select { |argument| argument.is_a?(Prism::KeywordHashNode) || argument.is_a?(Prism::HashNode) }
             .flat_map(&:elements)
+          return nil if elements.any?(Prism::AssocSplatNode)
+
           options = elements.grep(Prism::AssocNode)
             .select { |pair| pair.key.is_a?(Prism::SymbolNode) }
             .to_h { |pair| [pair.key.unescaped, pair.value] }
           option = options["state_attribute"] || options["attribute"]
 
           return literal(option) if option
-          return nil if elements.any?(Prism::AssocSplatNode)
 
           DEFAULT_ATTRIBUTE
         end
