@@ -11,9 +11,9 @@ RSpec.describe HasStateMachine::Generators::LintGenerator do
     end
   end
 
-  def run_generator(files, quiet = true)
+  def run_generator(files, quiet = true, behavior = :invoke)
     files.each { |name, content| File.write(File.join(@dir, name), content) }
-    described_class.start(quiet ? ["--quiet"] : [], destination_root: @dir)
+    described_class.start(quiet ? ["--quiet"] : [], destination_root: @dir, behavior: behavior)
     files.keys.to_h { |name| [name, File.read(File.join(@dir, name))] }
   end
 
@@ -27,6 +27,32 @@ RSpec.describe HasStateMachine::Generators::LintGenerator do
     result = run_generator(".standard.yml" => "ruby_version: 3.4")
 
     expect(result[".standard.yml"]).to eq("ruby_version: 3.4\n\nplugins:\n  - has_state_machine\n")
+  end
+
+  ["...\n", "... # end of config\n"].each do |ending|
+    it "leaves an explicitly ended document #{ending.inspect} unchanged with manual instructions" do
+      config = "ruby_version: 3.4\n#{ending}"
+      result = nil
+
+      expect { result = run_generator({".standard.yml" => config, ".rubocop.yml" => ""}, false) }
+        .to output(/skip.*\.standard\.yml.*add `has_state_machine`.*plugins.*by hand/).to_stdout
+      expect(result[".standard.yml"]).to eq(config)
+      expect(result[".rubocop.yml"]).to include("- has_state_machine")
+    end
+  end
+
+  it "still updates an existing plugins list before an explicit document end" do
+    config = "plugins:\n  - rubocop-performance\n...\n"
+
+    expect(run_generator(".standard.yml" => config)[".standard.yml"])
+      .to eq("plugins:\n  - has_state_machine\n  - rubocop-performance\n...\n")
+  end
+
+  it "does not mistake a quoted value for a document end marker" do
+    config = "ignore:\n  - '...'\n"
+
+    expect(run_generator(".standard.yml" => config)[".standard.yml"])
+      .to eq("#{config}\nplugins:\n  - has_state_machine\n")
   end
 
   it "updates both files when a project has both" do
@@ -126,5 +152,57 @@ RSpec.describe HasStateMachine::Generators::LintGenerator do
     run_generator({})
 
     expect(Dir.children(@dir)).to be_empty
+  end
+
+  it "revokes an inserted entry without removing other plugin data" do
+    config = <<~YAML
+      plugins:
+        - other:
+            exclude:
+              - has_state_machine
+      AllCops:
+        NewCops: enable
+    YAML
+    generated = run_generator(".rubocop.yml" => config)
+
+    expect(run_generator(generated, true, :revoke)[".rubocop.yml"]).to eq(config)
+  end
+
+  it "revokes a generated plugins section in both config files" do
+    configs = {".standard.yml" => "ruby_version: 3.4\n", ".rubocop.yml" => ""}
+    generated = run_generator(configs)
+    revoked = run_generator(generated, true, :revoke)
+
+    configs.each do |file, original|
+      expect(YAML.safe_load(revoked[file])).to eq(YAML.safe_load(original))
+      expect(revoked[file]).not_to include("has_state_machine")
+    end
+  end
+
+  it "leaves config unchanged when revoking an entry that is absent" do
+    configs = {".standard.yml" => "ruby_version: 3.4\n", ".rubocop.yml" => "plugins:\n  - rubocop-performance\n"}
+
+    expect(run_generator(configs, true, :revoke)).to eq(configs)
+  end
+
+  it "does not change config when pretending to revoke" do
+    generated = run_generator(".standard.yml" => "")
+
+    described_class.start(["--quiet", "--pretend"], destination_root: @dir, behavior: :revoke)
+
+    expect(File.read(File.join(@dir, ".standard.yml"))).to eq(generated[".standard.yml"])
+  end
+
+  [
+    "plugins: [has_state_machine, rubocop-performance]\n",
+    "plugins:\n  - has_state_machine:\n      model_paths: [lib/models/**/*.rb]\n"
+  ].each do |config|
+    it "leaves the customized entry #{config.inspect} unchanged when revoking with manual instructions" do
+      result = nil
+
+      expect { result = run_generator({".standard.yml" => config}, false, :revoke) }
+        .to output(/skip.*\.standard\.yml.*remove `has_state_machine`.*plugins.*by hand/).to_stdout
+      expect(result[".standard.yml"]).to eq(config)
+    end
   end
 end

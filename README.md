@@ -357,6 +357,24 @@ plugins:
 
 RuboCop 1.72 or later is necessary.
 
+On Ruby 3.1 and 3.2, also add Prism explicitly to your application's Gemfile:
+
+```ruby
+group :development do
+  gem 'prism', require: false
+end
+```
+
+Run `bundle install` after adding it. Prism is not bundled with these Ruby
+versions and is required when the lint plugin loads.
+
+Before downgrading to a gem version without the plugin, remove entries added by
+the generator:
+
+```sh
+bin/rails destroy has_state_machine:lint
+```
+
 ### Concerns and parent classes
 
 The cop reads the files in `app/models` to find machines declared in concerns
