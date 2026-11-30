@@ -200,6 +200,7 @@ module HasStateMachine
           options = elements.grep(Prism::AssocNode)
             .select { |pair| pair.key.is_a?(Prism::SymbolNode) }
             .to_h { |pair| [pair.key.unescaped, pair.value] }
+          options.reject! { |_key, value| value.is_a?(Prism::NilNode) }
           option = options["state_attribute"] || options["attribute"]
 
           return literal(option) if option

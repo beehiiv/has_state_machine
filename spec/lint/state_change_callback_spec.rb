@@ -297,6 +297,33 @@ RSpec.describe RuboCop::Cop::HasStateMachine::StateChangeCallback do
     RUBY
   end
 
+  it "recognizes safe-navigation checks on the callback record" do
+    expect_offense(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, if: ->(record) { record&.saved_change_to_status? }
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
+        after_update do |record|
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_attribute?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
+          Notifier.call(record) if record&.saved_change_to_attribute?(:status)
+        end
+      end
+    RUBY
+  end
+
+  it "does not follow safe-navigation checks on unrelated or shadowed records" do
+    expect_no_offenses(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, if: ->(record) { record.other&.saved_change_to_status? }
+        after_update do |record|
+          record.others.each do |record|
+            Notifier.call(record) if record&.saved_change_to_status?
+          end
+        end
+        after_update :notify, if: ->(record) { !record&.saved_change_to_status? }
+      end
+    RUBY
+  end
+
   it "registers an offense for a check inside a callback block" do
     expect_offense(<<~RUBY, model_file)
       class Thing < StatefulRecord
@@ -348,6 +375,38 @@ RSpec.describe RuboCop::Cop::HasStateMachine::StateChangeCallback do
     expect_no_offenses(<<~RUBY, model_file)
       class Thing < StatefulRecord
         after_update :purge_cache, if: -> { live? && !saved_change_to_status? }
+      end
+    RUBY
+  end
+
+  it "does not report checks compared with false or negated comparisons with true" do
+    expect_no_offenses(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, if: -> { saved_change_to_status? == false }
+        after_update :notify, if: -> { !(saved_change_to_status? == true) }
+        after_update :notify
+
+        def notify
+          Notifier.call(self) if saved_change_to_status? == false
+        end
+      end
+    RUBY
+  end
+
+  it "reports checks compared with true" do
+    expect_offense(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, if: -> { saved_change_to_status? == true }
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
+      end
+    RUBY
+  end
+
+  it "reports a false comparison inverted by an unless condition" do
+    expect_offense(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, unless: -> { saved_change_to_status? == false }
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
       end
     RUBY
   end
@@ -657,6 +716,34 @@ RSpec.describe RuboCop::Cop::HasStateMachine::StateChangeCallback do
     RUBY
   end
 
+  it "skips an explicitly empty after_commit event list" do
+    expect_no_offenses(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_commit :notify, on: [], if: :saved_change_to_status?
+      end
+    RUBY
+  end
+
+  %w[after_update_commit after_save_commit].product([":create", "%i[create destroy]", "[]"]).each do |callback, events|
+    it "uses #{callback}'s effective events instead of on: #{events}" do
+      expect_offense(<<~RUBY, model_file, callback: callback)
+        class Thing < StatefulRecord
+          %{callback} :notify, on: #{events}, if: :saved_change_to_status?
+          ^{callback} `#{callback}` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition_commit` on the destination state, or to a concern or base class the states share. Use the transition hook only for once-per-transition work on Rails >= 7.2; keep a model commit callback for once-per-record work or commit timing on older Rails.
+        end
+      RUBY
+    end
+  end
+
+  it "does not apply commit event filtering to ordinary save callbacks" do
+    expect_offense(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, on: :create, if: :saved_change_to_status?
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
+      end
+    RUBY
+  end
+
   it "does not treat dirty checks read by callback work as conditions" do
     expect_no_offenses(<<~RUBY, model_file)
       class Thing < StatefulRecord
@@ -670,6 +757,68 @@ RSpec.describe RuboCop::Cop::HasStateMachine::StateChangeCallback do
           Rails.logger.info(saved_change_to_status?)
           SearchIndex.sync(self)
         end
+      end
+    RUBY
+  end
+
+  it "does not treat boolean expressions passed as data as guards" do
+    expect_no_offenses(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update do
+          Rails.logger.info(saved_change_to_status? && live?)
+          Rails.logger.info((saved_change_to_status? || live?))
+          Rails.logger.info(live? && saved_change_to_status?)
+          Rails.logger.info(saved_change_to_status? && live?) && Notifier.call(self)
+          Rails.logger.info(saved_change_to_status? || live?) || Notifier.call(self)
+          changed = saved_change_to_status? && live?
+          Notifier.call(self, changed: saved_change_to_status? || live?)
+        end
+      end
+    RUBY
+  end
+
+  it "recognizes short-circuit guards that control callback work" do
+    expect_offense(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update do
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
+          saved_change_to_status? && Notifier.call(self)
+        end
+        after_update :notify
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
+
+        def notify
+          (saved_change_to_status? && live?) && Notifier.call(self)
+        end
+      end
+    RUBY
+  end
+
+  it "does not treat a check on the right of a short-circuit expression as guarding work" do
+    expect_no_offenses(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update do
+          live? && saved_change_to_status?
+          live? || saved_change_to_status?
+        end
+      end
+    RUBY
+  end
+
+  it "ignores empty grouped predicates" do
+    expect_no_offenses(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, if: -> { () }
+        after_update :notify, unless: -> { () }
+      end
+    RUBY
+  end
+
+  it "unwraps nonempty grouped predicates to their final expression" do
+    expect_offense(<<~RUBY, model_file)
+      class Thing < StatefulRecord
+        after_update :notify, if: -> { (live?; saved_change_to_status?) }
+        ^^^^^^^^^^^^ `after_update` branches on `saved_change_to_status?`, but `has_state_machine` owns `status`. Move the side effect to `after_transition` on the destination state, or to a concern or base class the states share.
       end
     RUBY
   end

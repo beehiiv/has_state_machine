@@ -65,8 +65,11 @@ module RuboCop
         end
 
         def excludes_update?(callback)
+          # The commit aliases overwrite on: with fixed event lists that include update.
+          return false unless callback.method?(:after_commit)
+
           on = option_values(callback, :on)
-          on.any? && on.all?(&:sym_type?) && on.none? { |value| value.value == :update }
+          on&.all?(&:sym_type?) && on.none? { |value| value.value == :update }
         end
 
         def first_check(callback)
@@ -75,9 +78,10 @@ module RuboCop
 
           sources = [
             [callback.arguments.reject(&:hash_type?) + [callback.block_node].compact, false, false],
-            [option_values(callback, :if), true, false],
-            [option_values(callback, :unless), true, true]
+            [option_values(callback, :if) || [], true, false],
+            [option_values(callback, :unless) || [], true, true]
           ]
+
           sources.each do |values, predicate, inverted|
             values.each do |source|
               found = if source.sym_type?
@@ -92,23 +96,27 @@ module RuboCop
         end
 
         def option_values(callback, key)
-          callback.arguments.select(&:hash_type?).flat_map(&:pairs).flat_map do |pair|
-            next [] unless pair.key.sym_type? && pair.key.value == key
+          pairs = callback.arguments.select(&:hash_type?).flat_map(&:pairs)
+            .select { |pair| pair.key.sym_type? && pair.key.value == key }
+          return if pairs.empty?
 
+          pairs.flat_map do |pair|
             pair.value.array_type? ? pair.value.values : [pair.value]
           end
         end
 
         def check_in(node, scope, visited, record_block = nil, predicate: false, inverted: false)
-          node = node.children.last while predicate && node.begin_type?
+          node = node.children.last while predicate && node&.begin_type?
+          return unless node
+
           if inverted
-            return unless node.send_type? && node.method?(:!)
+            return unless boolean_negation(node)
 
             ignored_negation = node
             node = node.receiver
           end
 
-          node.each_node(:send) do |send|
+          node.each_node(:send, :csend) do |send|
             next unless model_receiver?(send, record_block)
 
             found = check_in_send(send, scope, visited, ignored_negation, predicate)
@@ -171,26 +179,52 @@ module RuboCop
         def check_in_send(send, scope, visited, ignored_negation, predicate)
           expression = send
           negated = false
-          while expression.parent&.send_type? && expression.parent.method?(:!)
+          until (negation = boolean_negation(expression.parent)).nil?
             expression = expression.parent
-            negated = !negated unless expression.equal?(ignored_negation)
+            negated = !negated if negation && !expression.equal?(ignored_negation)
           end
 
           predicate ||= controls_work?(expression)
           negated = !negated if inverted_guard?(expression.parent, expression)
 
-          if negated
-            check_in_method(send.method_name, scope, visited, predicate: predicate, inverted: true)
-          else
-            (check_of(send) if predicate) || check_in_method(send.method_name, scope, visited, predicate: predicate)
-          end
+          return check_in_method(send.method_name, scope, visited, predicate: predicate, inverted: true) if negated
+
+          (check_of(send) if predicate) || check_in_method(send.method_name, scope, visited, predicate: predicate)
+        end
+
+        def boolean_negation(node)
+          return false if node&.begin_type? && node.children.one?
+          return unless node&.send_type?
+          return true if node.method?(:!)
+          return unless node.method?(:==)
+
+          argument = node.first_argument
+          argument.false_type? if argument&.boolean_type?
         end
 
         def controls_work?(expression)
           expression.each_ancestor.any? do |parent|
-            parent.type?(:and, :or) ||
+            (parent.type?(:and, :or) && short_circuit_guard?(parent, expression)) ||
               (parent.if_type? && parent.condition.each_node.include?(expression))
           end
+        end
+
+        def short_circuit_guard?(node, expression)
+          operand = expression
+
+          while (parent = operand.parent) && !parent.equal?(node)
+            unless parent.type?(:begin, :and, :or)
+              return false unless parent.type?(:send, :csend) && parent.receiver.equal?(operand)
+            end
+
+            operand = parent
+          end
+
+          return false unless node.lhs.equal?(operand)
+
+          node = node.parent while node.parent&.type?(:begin, :and, :or)
+          parent = node.parent
+          parent&.type?(:def, :block, :numblock) || (parent&.if_type? && !parent.condition.equal?(node))
         end
 
         def inverted_guard?(parent, expression)

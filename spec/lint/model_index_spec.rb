@@ -36,6 +36,19 @@ RSpec.describe HasStateMachine::Lint::ModelIndex do
       expect(attributes(source)).to eq(%w[phase])
     end
 
+    it "treats literal nil options as absent before choosing the alias or default" do
+      {
+        "state_attribute: nil, attribute: :phase" => %w[phase],
+        "state_attribute: nil" => %w[status],
+        "attribute: nil" => %w[status],
+        "state_attribute: nil, attribute: nil" => %w[status],
+        "state_attribute: nil, attribute: COLUMN" => [],
+        "state_attribute: COLUMN, attribute: :phase" => []
+      }.each do |options, expected|
+        expect(attributes("class A; has_state_machine #{options}; end")).to eq(expected)
+      end
+    end
+
     it "uses the last value of a repeated option, like a Ruby hash" do
       source = "class A; has_state_machine states: [], attribute: :old, attribute: :phase; end"
 
