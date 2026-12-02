@@ -14,7 +14,7 @@ module HasStateMachine
         LintRoller::About.new(
           name: "has_state_machine",
           version: HasStateMachine::VERSION,
-          homepage: "https://github.com/encampment/has_state_machine",
+          homepage: "https://github.com/beehiiv/has_state_machine",
           description: "Lint rules for has_state_machine models."
         )
       end
