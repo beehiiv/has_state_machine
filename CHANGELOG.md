@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org).
 This file is auto-generated so please do not edit it.
 
 ----
+## [1.4.0] - Dec  2, 2026
+7efc8e1
+### Features
+-  load StateChangeCallback as a RuboCop and Standard plugin, release 1.4.0 (#72)
+-  add HasStateMachine/StateChangeCallback cop (#71)
+-  add a static index of state machine models (#70)
+----
 ## [1.3.2] - Nov 20, 2026
 e5b9663
 ### Bug Fixes
