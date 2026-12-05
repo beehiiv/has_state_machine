@@ -109,6 +109,7 @@ module HasStateMachine
     # @return [Boolean] whether the transition succeeded
     def perform_transactional_transition! # rubocop:disable Naming/PredicateMethod -- public API
       ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
+        before_transactional_callbacks
         run_callbacks :transition do
           rollback_transition unless update_state_attribute
         end
@@ -121,6 +122,9 @@ module HasStateMachine
     end
 
     private
+
+    def before_transactional_callbacks
+    end
 
     # Capture the previous state before transition callbacks can save the model again.
     def update_state_attribute # rubocop:disable Naming/PredicateMethod -- returns update's result

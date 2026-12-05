@@ -91,4 +91,55 @@ RSpec.describe "has_state_machine lint plugin" do
 
     expect(lint("standardrb")).not_to match(message)
   end
+
+  it "maps plugin options onto ExternalCallInTransaction" do
+    require "has_state_machine/lint"
+
+    config = HasStateMachine::Lint::Plugin.new(
+      "external_constants" => "Foo",
+      "additional_external_constants" => "Bar",
+      "ignored_suffixes" => "Client"
+    ).rules(nil).value.fetch("HasStateMachine/ExternalCallInTransaction")
+
+    expect(config["ExternalConstants"]).to eq(["Foo"])
+    expect(config["AdditionalExternalConstants"]).to eq(["Bar"])
+    expect(config["IgnoredSuffixes"]).to eq(["Client"])
+  end
+
+  describe "HasStateMachine/ExternalCallInTransaction" do
+    let(:external_call_message) { /External call \(`?(Net::HTTP|Stripe::PaymentIntent)`?\) reached from `?after_transition`?/ }
+
+    def external_call(call)
+      write("app/services/workflow/order/paid.rb", <<~RUBY)
+        class Workflow::Order::Paid < HasStateMachine::State
+          state_options transactional: true
+
+          after_transition do
+            #{call}
+          end
+        end
+      RUBY
+    end
+
+    it "reports a default HTTP client call under RuboCop" do
+      external_call('Net::HTTP.get(URI("https://example.com"))')
+      write(".rubocop.yml", plugin_entry)
+
+      expect(lint("rubocop", "--cache", "false", "app/services/workflow/order/paid.rb"))
+        .to match(external_call_message)
+    end
+
+    it "reads additional_external_constants from the plugin entry under Standard" do
+      external_call("Stripe::PaymentIntent.cancel(object.stripe_id)")
+      write(".standard.yml", <<~YAML)
+        plugins:
+          - has_state_machine:
+              additional_external_constants:
+                - Stripe
+      YAML
+
+      expect(lint("standardrb", "app/services/workflow/order/paid.rb"))
+        .to match(external_call_message)
+    end
+  end
 end
