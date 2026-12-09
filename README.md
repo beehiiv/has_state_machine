@@ -328,17 +328,45 @@ post.status.transition_to(:archived, user: current_user)
 
 ## Linting
 
-`has_state_machine` includes a RuboCop and Standard plugin with one cop:
-`HasStateMachine/StateChangeCallback`.
+`has_state_machine` includes a RuboCop and Standard plugin with two cops.
 
-The cop finds model callbacks that react to a change of a state column, such as
-`after_commit :notify, if: :saved_change_to_status?`. Put these side effects in
-`before_transition`, `after_transition`, or `after_transition_commit` on the
-destination state.
+`HasStateMachine/StateChangeCallback` finds model callbacks that react to a
+change of a state column, such as `after_commit :notify, if: :saved_change_to_status?`.
+Put these side effects in `before_transition`, `after_transition`, or
+`after_transition_commit` on the destination state.
 
 For commit callbacks, it suggests `after_transition_commit` only for once-per-transition
 work on Rails 7.2+; keep a model commit callback for once-per-record work or
 older-Rails commit timing.
+
+`HasStateMachine/ExternalCallInTransaction` flags synchronous HTTP-client calls
+reached from `before_transition` and `after_transition` on `transactional: true`
+states. It scans all Ruby files. By default it treats eight clients as external:
+`Net::HTTP`, `HTTParty`, `Faraday`, `HTTPX`, `RestClient`, `Excon`, `Typhoeus`,
+and `OpenURI`.
+
+On Rails < 7.2, `after_transition_commit` can still run inside an open outer
+transaction; enqueue the call or run it outside that transaction.
+
+RuboCop options:
+
+- `AdditionalExternalConstants` — extra constant prefixes (for example `Stripe`)
+- `ExternalConstants` — replaces the default client list
+- `IgnoredSuffixes` — skip constants ending in these suffixes (default `Worker`, `Job`)
+
+Standard plugin options use the same names in snake_case:
+`additional_external_constants`, `external_constants`, and `ignored_suffixes`.
+
+`ExternalCallInTransaction` ships as a pending cop so upgrading does not start
+failing CI. Opt in with `rubocop --enable-pending-cops`, or enable it in
+`.rubocop.yml`:
+
+```yaml
+HasStateMachine/ExternalCallInTransaction:
+  Enabled: true
+```
+
+Standard users opt in with `standardrb --enable-pending-cops`.
 
 ### Setup
 
@@ -389,6 +417,18 @@ plugins:
 ```
 
 The cop skips a column that is not a symbol or string literal.
+
+### Isolator integration
+
+If your test suite uses [Isolator](https://github.com/palkan/isolator), require the
+optional integration in your test helper (do not load it in production):
+
+```ruby
+require "has_state_machine/isolator"
+```
+
+This materializes the database transaction before `before_transition` callbacks run
+when Isolator is enabled, so HTTP calls made before the first SQL query are caught.
 
 ## Contributing
 

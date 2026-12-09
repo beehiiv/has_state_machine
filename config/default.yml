@@ -9,3 +9,23 @@ HasStateMachine/StateChangeCallback:
   # Relative to the directory that holds .rubocop.yml, or the working directory under Standard.
   ModelPaths:
     - "app/models/**/*.rb"
+
+HasStateMachine/ExternalCallInTransaction:
+  Description: >-
+    Avoid synchronous external calls inside before_transition and
+    after_transition hooks of transactional: true states.
+  Enabled: pending
+  VersionAdded: "1.5.0"
+  ExternalConstants:
+    - "Net::HTTP"
+    - "HTTParty"
+    - "Faraday"
+    - "HTTPX"
+    - "RestClient"
+    - "Excon"
+    - "Typhoeus"
+    - "OpenURI"
+  AdditionalExternalConstants: []
+  IgnoredSuffixes:
+    - "Worker"
+    - "Job"
