@@ -330,7 +330,8 @@ module RuboCop
           return locked_version unless target
 
           target_version = Gem::Version.new(target.to_s)
-          # Prefer the locked ActiveSupport patch version when TargetRailsVersion gives only major.minor.
+          # A bare `7.2` target means 7.2.0, below the 7.2.3 negative-arity backport, so
+          # use the locked patch version when it shares the target's major.minor.
           if target_version.segments.size <= 2 && locked_version &&
               locked_version.segments.first(2) == target_version.segments.first(2)
             return locked_version
