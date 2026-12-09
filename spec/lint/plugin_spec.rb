@@ -121,11 +121,19 @@ RSpec.describe "has_state_machine lint plugin" do
       RUBY
     end
 
-    it "reports a default HTTP client call under RuboCop" do
+    it "stays pending until enabled under RuboCop" do
       external_call('Net::HTTP.get(URI("https://example.com"))')
       write(".rubocop.yml", plugin_entry)
 
       expect(lint("rubocop", "--cache", "false", "app/services/workflow/order/paid.rb"))
+        .not_to match(external_call_message)
+    end
+
+    it "reports a default HTTP client call under RuboCop" do
+      external_call('Net::HTTP.get(URI("https://example.com"))')
+      write(".rubocop.yml", plugin_entry)
+
+      expect(lint("rubocop", "--cache", "false", "--enable-pending-cops", "app/services/workflow/order/paid.rb"))
         .to match(external_call_message)
     end
 
@@ -138,7 +146,7 @@ RSpec.describe "has_state_machine lint plugin" do
                 - Stripe
       YAML
 
-      expect(lint("standardrb", "app/services/workflow/order/paid.rb"))
+      expect(lint("standardrb", "--enable-pending-cops", "app/services/workflow/order/paid.rb"))
         .to match(external_call_message)
     end
   end

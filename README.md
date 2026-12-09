@@ -357,6 +357,17 @@ RuboCop options:
 Standard plugin options use the same names in snake_case:
 `additional_external_constants`, `external_constants`, and `ignored_suffixes`.
 
+`ExternalCallInTransaction` ships as a pending cop so upgrading does not start
+failing CI. Opt in with `rubocop --enable-pending-cops`, or enable it in
+`.rubocop.yml`:
+
+```yaml
+HasStateMachine/ExternalCallInTransaction:
+  Enabled: true
+```
+
+Standard users opt in with `standardrb --enable-pending-cops`.
+
 ### Setup
 
 Run the generator:

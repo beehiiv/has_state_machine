@@ -14,7 +14,7 @@ HasStateMachine/ExternalCallInTransaction:
   Description: >-
     Avoid synchronous external calls inside before_transition and
     after_transition hooks of transactional: true states.
-  Enabled: true
+  Enabled: pending
   VersionAdded: "1.5.0"
   ExternalConstants:
     - "Net::HTTP"
